@@ -1,19 +1,19 @@
-// DGA Trees & Landscaping — site interactions
+// Excellence In Auto-Repair — page interactions
 (function () {
   "use strict";
 
   var year = document.getElementById("year");
   if (year) year.textContent = new Date().getFullYear();
 
-  /* sticky header shadow */
+  /* ---------- sticky header shadow ---------- */
   var header = document.getElementById("siteHeader");
   function onScroll() {
-    if (header) header.classList.toggle("is-stuck", window.scrollY > 8);
+    if (header) header.classList.toggle("is-scrolled", window.scrollY > 8);
   }
   window.addEventListener("scroll", onScroll, { passive: true });
   onScroll();
 
-  /* mobile navigation */
+  /* ---------- mobile navigation ---------- */
   var toggle = document.getElementById("navToggle");
   var nav = document.getElementById("primaryNav");
 
@@ -25,7 +25,7 @@
     document.body.classList.remove("nav-open");
   }
 
-  if (toggle && nav) {
+  if (nav && toggle) {
     toggle.addEventListener("click", function () {
       var open = !nav.classList.contains("is-open");
       nav.classList.toggle("is-open", open);
@@ -43,112 +43,229 @@
     });
 
     window.addEventListener("resize", function () {
-      if (window.innerWidth > 980) closeNav();
+      if (window.innerWidth > 1120) closeNav();
     });
   }
 
-  /* active nav link */
-  var sectionIds = ["services", "commercial", "gallery", "reviews", "estimate"];
-  var navLinks = {};
-  sectionIds.forEach(function (id) {
-    var link = nav && nav.querySelector('a[href="#' + id + '"]');
-    if (link) navLinks[id] = link;
-  });
+  var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  if ("IntersectionObserver" in window && nav) {
-    var navObserver = new IntersectionObserver(function (entries) {
-      entries.forEach(function (entry) {
-        var link = navLinks[entry.target.id];
-        if (!link || !entry.isIntersecting) return;
-        Object.keys(navLinks).forEach(function (key) {
-          navLinks[key].classList.remove("is-active");
-        });
-        link.classList.add("is-active");
-      });
-    }, { rootMargin: "-40% 0px -50% 0px", threshold: 0 });
+  /* ---------- appointment form ---------- */
+  var form = document.getElementById("appointmentForm");
+  var formBody = document.getElementById("formBody");
+  var formSuccess = document.getElementById("formSuccess");
+  var summary = document.getElementById("requestSummary");
+  var editButton = document.getElementById("editRequest");
+  var successTitle = document.getElementById("successTitle");
+  var successCopy = document.getElementById("successCopy");
+  var dayInput = document.getElementById("preferredDay");
 
-    sectionIds.forEach(function (id) {
-      var section = document.getElementById(id);
-      if (section) navObserver.observe(section);
-    });
+  var serviceNames = {
+    brake: "Brake & Rotor Repair",
+    diagnostics: "Engine Diagnostics & Tune-Ups",
+    oil: "Oil Changes & Preventative Maintenance",
+    suspension: "Suspension, Shocks & Struts",
+    electrical: "Battery, Starter & Electrical Systems",
+    hvac: "Heating, A/C & Cooling Systems",
+    exhaust: "Exhaust & Transmission Service",
+    other: "Other / Not sure"
+  };
+
+  function pad(n) { return String(n).padStart(2, "0"); }
+  function localISO(date) {
+    return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate());
+  }
+  function parseDay(value) {
+    var parts = String(value).split("-");
+    if (parts.length !== 3) return null;
+    return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
   }
 
-  /* gentle reveal on scroll */
-  var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  var targets = document.querySelectorAll(".service-card, .gallery-card, .review-card, .section-head, .commercial-media, .commercial-copy, .estimate-copy, .estimate-form");
-  if (!reduce && "IntersectionObserver" in window) {
-    var revealObserver = new IntersectionObserver(function (entries) {
-      entries.forEach(function (entry) {
-        if (!entry.isIntersecting) return;
-        entry.target.classList.add("is-visible");
-        revealObserver.unobserve(entry.target);
-      });
-    }, { rootMargin: "0px 0px -6% 0px", threshold: 0.06 });
-
-    targets.forEach(function (el, i) {
-      el.classList.add("reveal");
-      el.style.transitionDelay = (i % 3) * 70 + "ms";
-      revealObserver.observe(el);
-    });
+  if (dayInput) {
+    var today = new Date();
+    dayInput.min = localISO(today);
   }
 
-  /* estimate form: validate, then open the visitor's email app with the details */
-  var form = document.getElementById("estimateForm");
-  var note = document.getElementById("formNote");
-  var businessEmail = "dgatreeslandscapingga@outlook.com";
+  function fieldWrap(input) { return input ? input.closest(".field") : null; }
 
-  function clearErrors() {
-    form.querySelectorAll(".is-error").forEach(function (el) {
-      el.classList.remove("is-error");
-    });
+  function setError(input, message) {
+    var wrap = fieldWrap(input);
+    if (!wrap) return;
+    var error = wrap.querySelector(".field-error");
+    wrap.classList.add("is-invalid");
+    input.setAttribute("aria-invalid", "true");
+    if (error) error.textContent = message;
+  }
+
+  function clearError(input) {
+    var wrap = fieldWrap(input);
+    if (!wrap) return;
+    wrap.classList.remove("is-invalid");
+    input.removeAttribute("aria-invalid");
+    var error = wrap.querySelector(".field-error");
+    if (error) error.textContent = "";
+  }
+
+  var fieldIds = ["fullName", "phone", "vehicle", "service", "preferredDay"];
+
+  function validateField(input) {
+    if (!input) return true;
+    var value = input.value.trim();
+
+    if (!value) {
+      var labels = {
+        fullName: "Please enter your full name.",
+        phone: "Please enter your phone number.",
+        vehicle: "Please enter your vehicle year, make, and model.",
+        service: "Please choose the service you need.",
+        preferredDay: "Please choose a preferred day."
+      };
+      setError(input, labels[input.id] || "This field is required.");
+      return false;
+    }
+
+    if (input.id === "phone") {
+      var digits = value.replace(/\D/g, "");
+      if (digits.length < 10 || digits.length > 15) {
+        setError(input, "Please enter a valid phone number, including area code.");
+        return false;
+      }
+    }
+
+    if (input.id === "vehicle" && value.length < 3) {
+      setError(input, "Please include the year, make, or model of your vehicle.");
+      return false;
+    }
+
+    if (input.id === "preferredDay") {
+      var chosen = parseDay(value);
+      if (!chosen || isNaN(chosen.getTime())) {
+        setError(input, "Please choose a valid day.");
+        return false;
+      }
+      var startOfToday = new Date();
+      startOfToday.setHours(0, 0, 0, 0);
+      if (chosen < startOfToday) {
+        setError(input, "Please choose today or a future day.");
+        return false;
+      }
+      var weekday = chosen.getDay();
+      if (weekday === 0 || weekday === 6) {
+        setError(input, "We are closed Saturday and Sunday. Please pick a weekday.");
+        return false;
+      }
+    }
+
+    clearError(input);
+    return true;
   }
 
   if (form) {
+    fieldIds.forEach(function (id) {
+      var input = document.getElementById(id);
+      if (!input) return;
+      var eventName = input.tagName === "SELECT" || input.type === "date" ? "change" : "input";
+      input.addEventListener(eventName, function () {
+        if (fieldWrap(input) && fieldWrap(input).classList.contains("is-invalid")) validateField(input);
+      });
+    });
+
     form.addEventListener("submit", function (event) {
       event.preventDefault();
-      clearErrors();
 
-      var name = form.name;
-      var phone = form.phone;
-      var missing = false;
+      var firstInvalid = null;
+      fieldIds.forEach(function (id) {
+        var input = document.getElementById(id);
+        if (!input) return;
+        var valid = validateField(input);
+        if (!valid && !firstInvalid) firstInvalid = input;
+      });
 
-      if (!name.value.trim()) { name.classList.add("is-error"); missing = true; }
-      if (!phone.value.trim()) { phone.classList.add("is-error"); missing = true; }
-
-      if (missing) {
-        if (note) {
-          note.classList.add("is-sent");
-          note.textContent = "Please add your name and phone number so we can call you back.";
-        }
-        (name.value.trim() ? phone : name).focus();
+      if (firstInvalid) {
+        firstInvalid.focus();
         return;
       }
 
-      var lines = [
-        "New free estimate request",
-        "",
-        "Name: " + name.value.trim(),
-        "Phone: " + phone.value.trim(),
-        "Email: " + (form.email.value.trim() || "not given"),
-        "City / County: " + (form.city.value.trim() || "not given"),
-        "Service: " + form.service.value,
-        "",
-        "Job details:",
-        (form.details.value.trim() || "not given"),
-        "",
-        "Sent from dgatreeslandscapingga.com"
+      var name = document.getElementById("fullName").value.trim();
+      var phone = document.getElementById("phone").value.trim();
+      var vehicle = document.getElementById("vehicle").value.trim();
+      var service = document.getElementById("service").value;
+      var day = parseDay(document.getElementById("preferredDay").value);
+      var dayText = day.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+      var firstName = name.split(/\s+/)[0];
+
+      var rows = [
+        ["Name", name],
+        ["Phone", phone],
+        ["Vehicle", vehicle],
+        ["Service", serviceNames[service] || service],
+        ["Preferred day", dayText]
       ];
 
-      var mailto = "mailto:" + businessEmail +
-        "?subject=" + encodeURIComponent("Free estimate request — " + name.value.trim()) +
-        "&body=" + encodeURIComponent(lines.join("\n"));
+      if (summary) {
+        summary.textContent = "";
+        rows.forEach(function (row) {
+          var dt = document.createElement("dt");
+          dt.textContent = row[0];
+          var dd = document.createElement("dd");
+          dd.textContent = row[1];
+          summary.appendChild(dt);
+          summary.appendChild(dd);
+        });
+      }
 
-      window.location.href = mailto;
+      if (successCopy) {
+        successCopy.textContent = "Thanks, " + firstName + ". Your details are ready. Call our shop to confirm your drop-off time and we'll take it from there.";
+      }
 
-      if (note) {
-        note.classList.add("is-sent");
-        note.innerHTML = "Your email app should open with the details filled in. If it does not, call <a href=\"tel:+14043720527\">(404) 372-0527</a>.";
+      if (formBody) formBody.hidden = true;
+      if (formSuccess) {
+        formSuccess.hidden = false;
+        formSuccess.focus({ preventScroll: true });
+        formSuccess.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "center" });
       }
     });
   }
+
+  if (editButton) {
+    editButton.addEventListener("click", function () {
+      if (formSuccess) formSuccess.hidden = true;
+      if (formBody) formBody.hidden = false;
+      if (form) form.reset();
+      fieldIds.forEach(function (id) {
+        var input = document.getElementById(id);
+        if (input) clearError(input);
+      });
+      var nameInput = document.getElementById("fullName");
+      if (nameInput) nameInput.focus();
+    });
+  }
+
+  /* ---------- footer map loads on click ---------- */
+  var mapFrame = document.getElementById("mapFrame");
+  var mapLoad = document.getElementById("mapLoad");
+  var mapEmbed = document.getElementById("mapEmbed");
+  if (mapFrame && mapLoad && mapEmbed) {
+    mapLoad.addEventListener("click", function () {
+      var src = mapEmbed.getAttribute("data-src");
+      if (src && !mapEmbed.getAttribute("src")) mapEmbed.setAttribute("src", src);
+      mapFrame.classList.add("is-loaded");
+    });
+  }
+
+  /* ---------- service card links prefill the dropdown ---------- */
+  document.querySelectorAll("[data-service]").forEach(function (link) {
+    link.addEventListener("click", function () {
+      var select = document.getElementById("service");
+      if (!select) return;
+      var value = link.getAttribute("data-service");
+      if (serviceNames[value]) select.value = value;
+
+      if (formSuccess && !formSuccess.hidden) {
+        formSuccess.hidden = true;
+        if (formBody) formBody.hidden = false;
+      }
+      var wrap = fieldWrap(select);
+      if (wrap && wrap.classList.contains("is-invalid")) validateField(select);
+    });
+  });
 })();
